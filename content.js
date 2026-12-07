@@ -32,7 +32,18 @@
   const JOB_HOSTS = /greenhouse\.io|lever\.co|myworkdayjobs|workday|ashbyhq|smartrecruiters|workable|icims|jobvite|bamboohr|teamtailor|recruitee|personio|breezy\.hr|jazzhr|applytojob|successfactors|taleo|oraclecloud|rippling|gem\.com|dover\.com|pinpointhq|hirebridge|eightfold|avature|beamery|welcometothejungle|wellfound|otta\.com|join\.com|comeet|hibob|tal\.net|cezannehr|hirehive/i;
   const JOB_PATH = /apply|application|career|jobs?\b|vacanc|position|opening|recruit|candidate/i;
 
-  const isJobPage = () => JOB_HOSTS.test(location.hostname) || JOB_PATH.test(location.pathname + location.search) || JOB_PATH.test(document.title);
+  const NEVER_HOSTS = /(^|\.)(youtube|youtu|google|bing|duckduckgo|facebook|instagram|twitter|x|reddit|tiktok|netflix|twitch|spotify|amazon|ebay|wikipedia|whatsapp|discord|chatgpt|claude)\.[a-z.]+$/i;
+  // URL looks like it could be an application (cheap check, used before the form renders)
+  const maybeJobPage = () => !NEVER_HOSTS.test(location.hostname) &&
+    (JOB_HOSTS.test(location.hostname) || JOB_PATH.test(location.pathname));
+  // ...and actually has an application-sized form on it
+  const isJobPage = () => {
+    if (!maybeJobPage()) return false;
+    if (JOB_HOSTS.test(location.hostname)) return true;
+    let n = 0;
+    for (const el of document.querySelectorAll('input,select,textarea')) if (isFillable(el) && ++n >= 3) return true;
+    return false;
+  };
 
   // ---------- label discovery ----------
   const textOf = (el) => clean(el.innerText || el.textContent);
@@ -213,6 +224,9 @@
     if (el.disabled || el.readOnly) return false;
     const type = (el.type || '').toLowerCase();
     if (el instanceof HTMLInputElement && SKIP_TYPES.has(type)) return false;
+    // never touch site search bars
+    if (el.closest('[role=search]') || el.getAttribute('role') === 'searchbox' ||
+        /search|query|^q$/i.test(`${el.name || ''} ${el.id || ''}`.trim())) return false;
     if (type === 'radio' || type === 'checkbox') {
       // custom-styled radios are often visually hidden; accept if their label shows
       return isVisible(el) || [...(el.labels || [])].some(isVisible) || isVisible(el.parentElement);
@@ -292,14 +306,14 @@
   }
 
   const onUserChange = (e) => {
-    if (filling || !state.settings.learn) return;
+    if (filling || !state.settings.learn || !isJobPage()) return;
     record(e.target);
   };
   document.addEventListener('change', onUserChange, true);
   document.addEventListener('focusout', (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) onUserChange(e);
   }, true);
-  document.addEventListener('submit', () => { if (state.settings.learn) learnPage(); flush(); }, true);
+  document.addEventListener('submit', () => { if (state.settings.learn && isJobPage()) learnPage(); flush(); }, true);
 
   // ---------- matching ----------
   const tokCache = new Map();
@@ -484,7 +498,7 @@
   }
 
   loadState().then(() => {
-    if (!state.settings.autoFill || !isJobPage()) return;
+    if (!state.settings.autoFill || !maybeJobPage()) return;
     scheduleAuto();
     new MutationObserver((muts) => {
       if (muts.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches?.('input,select,textarea') || n.querySelector?.('input,select,textarea'))))) scheduleAuto();
