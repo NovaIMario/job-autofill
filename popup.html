@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --bg:#fff; --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --accent:#16a34a; --accent2:#f3f4f6; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111827; --fg:#f9fafb; --muted:#9ca3af; --line:#374151; --accent:#22c55e; --accent2:#1f2937; } }
+  body { margin:0; width:290px; font:13px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  main { padding:14px; display:flex; flex-direction:column; gap:10px; }
+  h1 { font-size:15px; margin:0; }
+  .stat { color:var(--muted); }
+  button { font:inherit; padding:9px 10px; border-radius:8px; border:1px solid var(--line); background:var(--accent2); color:var(--fg); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:hover { filter:brightness(1.05); }
+  label { display:flex; gap:8px; align-items:flex-start; cursor:pointer; }
+  label small { display:block; color:var(--muted); }
+  #msg { min-height:18px; color:var(--muted); }
+  .row { display:flex; gap:6px; } .row button { flex:1; }
+  hr { border:0; border-top:1px solid var(--line); margin:2px 0; width:100%; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Job Autofill</h1>
+  <div class="stat" id="stat">Loading…</div>
+  <button class="primary" id="fill">Fill this page</button>
+  <div class="row">
+    <button id="overwrite" title="Also replace fields that already have something in them">Fill &amp; overwrite</button>
+    <button id="learn" title="Save everything currently filled in on this page">Remember page</button>
+  </div>
+  <div id="msg"></div>
+  <hr>
+  <label><input type="checkbox" id="autoFill"><span>Auto-fill job application pages<small>Fills empty fields when an application form loads</small></span></label>
+  <label><input type="checkbox" id="learnToggle"><span>Learn as I type<small>Saves your answers when you fill in forms</small></span></label>
+  <hr>
+  <button id="manage">Manage saved answers &amp; résumé</button>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>
