@@ -1,0 +1,6 @@
+{
+  "name": "job-autofill",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}

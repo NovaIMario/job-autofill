@@ -15,6 +15,7 @@ async function run(action, opts) {
   $('msg').textContent = 'Working…';
   const res = await chrome.runtime.sendMessage({ type: 'run', tabId: tab.id, action, opts });
   if (!res || !res.ok) { $('msg').textContent = "Can't run on this page."; return; }
+  if (action === 'review') { $('msg').textContent = res.count ? 'Review panel opened on the page.' : 'No application form found on this page.'; return; }
   $('msg').textContent = action === 'fill'
     ? (res.count ? `Filled ${res.count} field${res.count === 1 ? '' : 's'}. Review before submitting.` : 'Nothing to fill (no matching saved answers, or fields already filled).')
     : `Remembered ${res.count} field${res.count === 1 ? '' : 's'}.`;
@@ -31,5 +32,7 @@ $('overwrite').onclick = () => run('fill', { overwrite: true });
 $('learn').onclick = () => run('learn', {});
 $('autoFill').onchange = (e) => setSetting('autoFill', e.target.checked);
 $('learnToggle').onchange = (e) => setSetting('learn', e.target.checked);
+$('review').onclick = () => run('review', {});
+$('queue').onclick = () => { chrome.tabs.create({ url: chrome.runtime.getURL('queue.html') }); window.close(); };
 $('manage').onclick = () => chrome.runtime.openOptionsPage();
 refresh();

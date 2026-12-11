@@ -23,17 +23,19 @@
 <main>
   <h1>Job Autofill</h1>
   <div class="stat" id="stat">Loading…</div>
-  <button class="primary" id="fill">Fill this page</button>
+  <button class="primary" id="queue">Apply queue: UK roles</button>
+  <button id="fill">Fill this page</button>
   <div class="row">
     <button id="overwrite" title="Also replace fields that already have something in them">Fill &amp; overwrite</button>
     <button id="learn" title="Save everything currently filled in on this page">Remember page</button>
   </div>
+  <button id="review" title="List empty required questions and draft written answers">Review this page</button>
   <div id="msg"></div>
   <hr>
   <label><input type="checkbox" id="autoFill"><span>Auto-fill job application pages<small>Fills empty fields when an application form loads</small></span></label>
   <label><input type="checkbox" id="learnToggle"><span>Learn as I type<small>Saves your answers when you fill in forms</small></span></label>
   <hr>
-  <button id="manage">Manage saved answers &amp; résumé</button>
+  <button id="manage">Saved answers, CV &amp; Gemini key</button>
 </main>
 <script src="popup.js"></script>
 </body>

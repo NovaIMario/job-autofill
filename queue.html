@@ -1,0 +1,88 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apply queue — Job Autofill</title>
+<style>
+  :root { --bg:#f9fafb; --card:#fff; --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --accent:#16a34a; --danger:#dc2626; --chip:#f3f4f6;
+    --intern:#2563eb; --grad:#7c3aed; --exp:#b45309; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0b1120; --card:#111827; --fg:#f9fafb; --muted:#9ca3af; --line:#374151; --accent:#22c55e; --danger:#f87171; --chip:#1f2937;
+    --intern:#60a5fa; --grad:#a78bfa; --exp:#fbbf24; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui, sans-serif; }
+  .wrap { max-width:1100px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { margin:0 0 4px; font-size:22px; }
+  .sub { color:var(--muted); margin:0 0 18px; max-width:760px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:14px; }
+  .bar { display:flex; gap:10px 14px; flex-wrap:wrap; align-items:center; }
+  .bar label { display:flex; gap:6px; align-items:center; cursor:pointer; }
+  .field { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted); flex:1; min-width:160px; }
+  input[type=text], select { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:6px 9px; width:100%; }
+  button { font:inherit; padding:6px 11px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; white-space:nowrap; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  .muted { color:var(--muted); }
+  #status { font-size:13px; }
+  .grid { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; }
+  table { width:100%; border-collapse:collapse; }
+  td, th { text-align:left; vertical-align:top; padding:9px 6px; border-top:1px solid var(--line); }
+  th { font-size:12px; color:var(--muted); font-weight:600; border-top:0; }
+  td.t a { color:var(--fg); font-weight:600; text-decoration:none; } td.t a:hover { text-decoration:underline; }
+  td.t small { display:block; color:var(--muted); }
+  td.act { white-space:nowrap; text-align:right; } td.act button { margin-left:4px; }
+  .lvl { font-size:11px; font-weight:600; padding:1px 7px; border-radius:99px; background:var(--chip); white-space:nowrap; }
+  .lvl.internship { color:var(--intern); } .lvl.graduate { color:var(--grad); } .lvl.experienced { color:var(--exp); }
+  .st { font-size:12px; color:var(--muted); white-space:nowrap; } .st.applied { color:var(--accent); font-weight:600; }
+  tr.done td.t a { color:var(--muted); }
+  .more { text-align:center; margin-top:12px; }
+  @media (max-width:700px) {
+    table, tbody, tr, td { display:block; } thead { display:none; }
+    tr { border-top:1px solid var(--line); padding:8px 0; } td { border:0; padding:3px 0; } td.act { text-align:left; } td.act button { margin:4px 4px 0 0; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Apply queue</h1>
+  <p class="sub">UK roles from 100+ employers' public job boards and the UK early-careers tracker. <b>Open &amp; fill</b> opens the application with your saved answers and CV filled in, lists the questions it couldn't answer, and offers Gemini drafts for written answers. You check it and press the site's Submit yourself.</p>
+
+  <section>
+    <div class="bar">
+      <button class="primary" id="refresh">Refresh roles</button>
+      <span id="status" class="muted">Loading…</span>
+    </div>
+  </section>
+
+  <section>
+    <div class="bar">
+      <label><input type="checkbox" data-level="internship"> Internships &amp; placements</label>
+      <label><input type="checkbox" data-level="graduate"> Graduate &amp; entry level</label>
+      <label><input type="checkbox" data-level="experienced"> Experienced</label>
+      <label><input type="checkbox" id="hideSenior"> Hide senior, lead &amp; manager roles</label>
+    </div>
+    <div class="grid">
+      <label class="field">Title or company has any of<input type="text" id="include" placeholder="e.g. software, data, quant"></label>
+      <label class="field">Leave out<input type="text" id="exclude" placeholder="e.g. sales, recruiter"></label>
+      <label class="field">Places<input type="text" id="places" placeholder="e.g. london, remote"></label>
+      <label class="field">Posted<select id="since"><option value="">Any time</option><option value="3">Last 3 days</option><option value="7">Last week</option><option value="30">Last month</option></select></label>
+      <label class="field">Show<select id="show"><option value="todo">To do</option><option value="opened">Opened</option><option value="applied">Applied</option><option value="skipped">Skipped</option><option value="all">All</option></select></label>
+    </div>
+  </section>
+
+  <section>
+    <div class="bar" style="margin-bottom:6px">
+      <b id="count"></b>
+      <span style="flex:1"></span>
+      <button id="openNext" title="Opens the first five to-do roles below, each in its own tab">Open next 5</button>
+    </div>
+    <table>
+      <thead><tr><th>Role</th><th>Level</th><th>Posted</th><th>Status</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="more"><button id="more" hidden>Show more</button></div>
+  </section>
+</div>
+<script type="module" src="queue.js"></script>
+</body>
+</html>

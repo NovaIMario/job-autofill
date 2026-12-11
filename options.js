@@ -1,3 +1,4 @@
+import { MODELS, DEFAULT_MODEL, money } from './lib/draft.js';
 const $ = (id) => document.getElementById(id);
 
 const PROFILE = [
@@ -153,3 +154,28 @@ chrome.storage.onChanged.addListener((ch) => {
 });
 
 load();
+
+// ---------- Gemini ----------
+for (const [id, m] of Object.entries(MODELS)) $('geminiModel').append(new Option(m.label + (id === DEFAULT_MODEL ? ' (recommended)' : ''), id));
+
+async function loadGemini() {
+  const { gemini = {}, aboutMe = '', geminiSpend } = await chrome.storage.local.get(['gemini', 'aboutMe', 'geminiSpend']);
+  $('geminiKey').value = gemini.key || '';
+  $('geminiModel').value = MODELS[gemini.model] ? gemini.model : DEFAULT_MODEL;
+  $('geminiSpelling').value = gemini.spelling || 'british';
+  $('aboutMe').value = aboutMe;
+  $('spend').textContent = geminiSpend?.count
+    ? `${geminiSpend.count} draft${geminiSpend.count === 1 ? '' : 's'} so far, about ${money(geminiSpend.total)} at paid rates.`
+    : 'No drafts made yet.';
+}
+
+$('saveGemini').onclick = async () => {
+  await chrome.storage.local.set({
+    gemini: { key: $('geminiKey').value.trim(), model: $('geminiModel').value, spelling: $('geminiSpelling').value },
+    aboutMe: $('aboutMe').value,
+  });
+  $('geminiSaved').textContent = 'Saved ✓';
+  setTimeout(() => ($('geminiSaved').textContent = ''), 2000);
+};
+chrome.storage.onChanged.addListener((ch) => { if (ch.geminiSpend) loadGemini(); });
+loadGemini();

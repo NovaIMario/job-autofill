@@ -32,6 +32,12 @@
   const JOB_HOSTS = /greenhouse\.io|lever\.co|myworkdayjobs|workday|ashbyhq|smartrecruiters|workable|icims|jobvite|bamboohr|teamtailor|recruitee|personio|breezy\.hr|jazzhr|applytojob|successfactors|taleo|oraclecloud|rippling|gem\.com|dover\.com|pinpointhq|hirebridge|eightfold|avature|beamery|welcometothejungle|wellfound|otta\.com|join\.com|comeet|hibob|tal\.net|cezannehr|hirehive/i;
   const JOB_PATH = /apply|application|career|jobs?\b|vacanc|position|opening|recruit|candidate/i;
 
+  // Questions written for one employer ("Why Acme?", cover letters). A saved answer from another
+  // application would name the wrong company, so these are never auto-filled; the review panel offers
+  // a Gemini draft instead. Same pattern as lib/draft.js OPEN_QUESTION (a test keeps them equal).
+  const OPEN_QUESTION = /\bwhy\b|\bmotivat|cover letter|covering letter|\binterest(s|ed)? (you )?in\b|what (excites|attracts|appeals|draws)|tell us (about|why)|what makes you|personal statement|\bin (\d+|a few|under \d+) words\b/i;
+  const DRAFTABLE = new RegExp(`${OPEN_QUESTION.source}|\\bdescribe\\b|\\bexplain\\b|\\btell us\\b|\\bexample of\\b|\\bproject\\b|anything else|additional information`, 'i');
+
   const NEVER_HOSTS = /(^|\.)(youtube|youtu|google|bing|duckduckgo|facebook|instagram|twitter|x|reddit|tiktok|netflix|twitch|spotify|amazon|ebay|wikipedia|whatsapp|discord|chatgpt|claude)\.[a-z.]+$/i;
   // URL looks like it could be an application (cheap check, used before the form renders)
   const maybeJobPage = () => !NEVER_HOSTS.test(location.hostname) &&
@@ -313,13 +319,20 @@
   document.addEventListener('focusout', (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) onUserChange(e);
   }, true);
-  document.addEventListener('submit', () => { if (state.settings.learn && isJobPage()) learnPage(); flush(); }, true);
+  document.addEventListener('submit', () => {
+    if (!isJobPage()) return;
+    if (state.settings.learn) learnPage();
+    flush();
+    // Tell the apply queue this role was sent. The person pressed Submit; this never does.
+    try { chrome.runtime.sendMessage({ type: 'submitted' }).catch(() => {}); } catch (e) { /* extension reloaded */ }
+  }, true);
 
   // ---------- matching ----------
   const tokCache = new Map();
   function candidates(el, desc) {
     const out = [];
     const a = state.answers;
+    if ((desc.kind === 'text' || desc.kind === 'textarea') && OPEN_QUESTION.test(desc.label)) return out;
     if (a[desc.key]) out.push(a[desc.key]);
     const canon = canonicalOf(el, desc);
     if (canon) {
@@ -422,7 +435,7 @@
     const d = document.createElement('div');
     d.textContent = msg;
     Object.assign(d.style, {
-      position: 'fixed', zIndex: 2147483647, right: '16px', bottom: '16px', padding: '10px 14px',
+      position: 'fixed', zIndex: 2147483647, bottom: '16px', [panel ? 'left' : 'right']: '16px', padding: '10px 14px',
       background: '#111827', color: '#fff', font: '13px/1.3 system-ui, sans-serif', borderRadius: '8px',
       boxShadow: '0 4px 14px rgba(0,0,0,.3)', pointerEvents: 'none', transition: 'opacity .4s',
     });
@@ -488,17 +501,183 @@
     return n;
   }
 
-  // ---------- auto mode ----------
-  let autoTimer = null;
-  function scheduleAuto() {
-    clearTimeout(autoTimer);
-    autoTimer = setTimeout(() => {
-      if (state.settings.autoFill && isJobPage()) fill({ auto: true }).catch(() => {});
-    }, 900);
+  // ---------- review panel ----------
+  // On an application opened from the apply queue (or when asked from the popup): which required
+  // questions are still empty, and a Gemini draft for written answers. It never submits.
+  const isRequired = (el, desc) => el.required || el.getAttribute('aria-required') === 'true' ||
+    /\*\s*$|\*\s*\(|^\*/.test(desc.label) || !!el.closest('[aria-required=true]');
+
+  function isEmpty(el, kind) {
+    if (el.type === 'file') return !(el.files && el.files.length);
+    if (kind === 'radio') return !groupMembers(el).some((r) => r.checked);
+    if (kind === 'checkbox') return !el.checked;
+    if (kind === 'select') return el.value === '' || el.selectedIndex <= 0 && !clean(el.selectedOptions[0]?.text);
+    return !el.value.trim();
   }
 
-  loadState().then(() => {
-    if (!state.settings.autoFill || !maybeJobPage()) return;
+  function scanFields() {
+    const needs = [], drafts = [], seen = new Set();
+    for (const el of document.querySelectorAll('input,select,textarea')) {
+      const file = el instanceof HTMLInputElement && el.type === 'file';
+      if (file ? el.disabled : !isFillable(el)) continue;
+      if (el.type === 'radio' && el.name) { if (seen.has(el.name)) continue; seen.add(el.name); }
+      const desc = file ? { kind: 'file', label: clean(labelFor(el) || attrText(el)).slice(0, 300) } : describe(el);
+      if (!desc.label || SENSITIVE.test(norm(desc.label))) continue;
+      const kind = file ? 'file' : desc.kind;
+      const writable = kind === 'textarea' || (kind === 'text' && OPEN_QUESTION.test(desc.label));
+      if ((writable && DRAFTABLE.test(desc.label)) || (file && /cover/i.test(desc.label))) {
+        drafts.push({ el, label: desc.label.replace(/\s*\*\s*$/, ''), file, maxChars: el.maxLength > 0 ? el.maxLength : null });
+      }
+      if (isRequired(el, desc) && isEmpty(el, kind)) needs.push({ el, label: desc.label.replace(/\s*\*\s*$/, '') });
+    }
+    return { needs, drafts };
+  }
+
+  let panel = null;
+  const PANEL_CSS = `
+    :host { all: initial; }
+    .p { position: fixed; right: 16px; bottom: 16px; z-index: 2147483646; width: 360px; max-width: calc(100vw - 32px); max-height: 70vh;
+      overflow: auto; background: #fff; color: #111827; font: 13px/1.4 system-ui, sans-serif; border: 1px solid #d1d5db;
+      border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+    @media (prefers-color-scheme: dark) { .p { background: #111827; color: #f9fafb; border-color: #374151; } .muted { color: #9ca3af !important; }
+      textarea { background: #0b1120 !important; color: #f9fafb !important; border-color: #374151 !important; } a { color: #93c5fd; } .q { border-color: #374151; } .hd { border-color: #374151; } button { background: #1f2937 !important; color: #f9fafb !important; border-color: #374151 !important; } button.go { background: #16a34a !important; } }
+    .hd { position: sticky; top: 0; background: inherit; padding: 10px 12px; border-bottom: 1px solid #e5e7eb; display: flex; gap: 8px; align-items: flex-start; }
+    .hd b { flex: 1; font-size: 13px; } .bd { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+    .muted { color: #6b7280; font-size: 12px; } h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #6b7280; }
+    ul { margin: 0; padding-left: 18px; } li { margin: 2px 0; } a { color: #2563eb; cursor: pointer; text-decoration: underline; }
+    .q { border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    textarea { font: inherit; width: 100%; box-sizing: border-box; min-height: 110px; border: 1px solid #d1d5db; border-radius: 6px; padding: 6px; resize: vertical; }
+    button { font: inherit; font-size: 12px; padding: 5px 9px; border-radius: 6px; border: 1px solid #d1d5db; background: #f3f4f6; color: #111827; cursor: pointer; }
+    button.go { background: #16a34a; border-color: #16a34a; color: #fff; font-weight: 600; } button:disabled { opacity: .55; cursor: default; }
+    .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; } .err { color: #dc2626; font-size: 12px; }
+    .warn { background: #fef3c7; color: #92400e; border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+    .min .bd { display: none; }`;
+
+  function el(tag, props = {}, ...kids) {
+    const n = document.createElement(tag);
+    Object.assign(n, props);
+    for (const k of kids) if (k != null) n.append(k);
+    return n;
+  }
+
+  function focusField(f) {
+    const t = f.el.type === 'radio' || f.el.type === 'checkbox' || f.el.type === 'file' ? f.el.closest('fieldset,div,label') || f.el : f.el;
+    t.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    try { f.el.focus({ preventScroll: true }); } catch (e) { /* not focusable */ }
+    flash(f.el);
+  }
+
+  async function review({ info, filled } = {}) {
+    if (!info) {
+      try { info = await chrome.runtime.sendMessage({ type: 'role' }); } catch (e) { info = {}; }
+    }
+    const { needs, drafts } = scanFields();
+    if (!needs.length && !drafts.length && !info?.role) return 0;
+    if (!panel) {
+      const host = document.createElement('div');
+      host.setAttribute('data-job-autofill-panel', '');
+      const root = host.attachShadow({ mode: 'open' });
+      root.append(el('style', { textContent: PANEL_CSS }));
+      const box = el('div', { className: 'p' });
+      root.append(box);
+      document.documentElement.append(host);
+      panel = { host, box, drafted: new Map() };
+    }
+    renderPanel(info || {}, needs, drafts, filled);
+    return 1;
+  }
+
+  function renderPanel(info, needs, drafts, filled) {
+    const { box } = panel;
+    const role = info.role;
+    const title = role ? `${role.title} · ${role.company}` : 'This application';
+    const close = el('button', { textContent: '×', title: 'Close', onclick: () => { panel.host.remove(); panel = null; } });
+    const min = el('button', { textContent: box.classList.contains('min') ? '▴' : '▾', title: 'Minimise', onclick: () => { box.classList.toggle('min'); min.textContent = box.classList.contains('min') ? '▴' : '▾'; } });
+    const rescan = el('button', { textContent: 'Rescan', title: 'Check the form again', onclick: () => review({ info }) });
+    const body = el('div', { className: 'bd' });
+    body.append(el('div', { className: 'muted', textContent: `${filled ? `Filled ${filled} field${filled === 1 ? '' : 's'}. ` : ''}Check every answer, then press the site's own Submit button. This never submits for you.` }));
+
+    body.append(el('h4', { textContent: needs.length ? `Needs you (${needs.length})` : 'Needs you' }));
+    if (needs.length) {
+      const ul = el('ul');
+      for (const f of needs.slice(0, 30)) ul.append(el('li', {}, el('a', { textContent: f.label.slice(0, 110), onclick: () => focusField(f) })));
+      body.append(ul);
+    } else body.append(el('div', { className: 'muted', textContent: 'No empty required fields found. Custom dropdowns can hide from this check, so look over the form anyway.' }));
+
+    if (drafts.length) {
+      body.append(el('h4', { textContent: 'Written answers' }));
+      if (!info.hasKey) body.append(el('div', { className: 'warn', textContent: 'To draft these with Gemini, add your Gemini API key in the extension\'s options.' }));
+      else if (!info.hasProfile) body.append(el('div', { className: 'warn', textContent: 'Add your profile and an "About you" note in the extension\'s options so drafts have facts to use.' }));
+      for (const f of drafts.slice(0, 8)) body.append(draftBox(f, info));
+    }
+    const head = el('div', { className: 'hd' }, el('b', { textContent: title }), rescan, min, close);
+    box.replaceChildren(head, body);
+  }
+
+  function draftBox(f, info) {
+    const prev = panel.drafted.get(f.label);
+    const out = el('textarea', { value: prev?.text || '', placeholder: 'Your draft appears here. Edit it before using it.' });
+    out.oninput = () => { const d = panel.drafted.get(f.label); if (d) d.text = out.value; };
+    out.style.display = prev ? '' : 'none';
+    const err = el('div', { className: 'err' });
+    const note = el('span', { className: 'muted', textContent: prev ? prev.note : '' });
+    const cost = info.estimate != null ? ` (about ${info.estimate < 0.001 ? '<$0.001' : '$' + info.estimate.toFixed(3)})` : '';
+    const go = el('button', { className: 'go', textContent: (prev ? 'Redraft' : 'Draft with Gemini') + cost, disabled: !info.hasKey || !info.hasProfile });
+    const use = f.file
+      ? el('button', { textContent: 'Copy', onclick: async () => { await navigator.clipboard.writeText(out.value).catch(() => {}); use.textContent = 'Copied'; } })
+      : el('button', { textContent: 'Put in form', onclick: () => {
+        filling = true;
+        try { setValue(f.el, f.maxChars ? out.value.slice(0, f.maxChars) : out.value); } finally { setTimeout(() => { filling = false; }, 50); }
+        flash(f.el);
+        use.textContent = 'Added ✓';
+      } });
+    use.style.display = prev ? '' : 'none';
+    go.onclick = async () => {
+      if (go.disabled) return;
+      go.disabled = true; // one press, one call
+      err.textContent = '';
+      go.textContent = 'Drafting…';
+      let res;
+      try { res = await chrome.runtime.sendMessage({ type: 'draft', question: f.label, maxChars: f.maxChars }); } catch (e) { res = { ok: false, error: 'The extension was reloaded. Refresh this page.' }; }
+      go.disabled = false;
+      go.textContent = 'Redraft' + cost;
+      if (!res?.ok) { err.textContent = res?.error || 'Drafting failed.'; return; }
+      const words = res.text.split(/\s+/).filter(Boolean).length;
+      const noteText = `${words} words · ${res.model}${res.fellBack ? ' (main model busy)' : ''} · cost ${res.cost < 0.001 ? '<$0.001' : '$' + res.cost.toFixed(4)}${/\[[^\]]+\]/.test(res.text) ? ' · fill in the [brackets]' : ''}`;
+      panel.drafted.set(f.label, { text: res.text, note: noteText });
+      out.value = res.text; out.style.display = ''; use.style.display = ''; use.textContent = f.file ? 'Copy' : 'Put in form';
+      note.textContent = noteText;
+    };
+    return el('div', { className: 'q' },
+      el('div', { textContent: f.label.slice(0, 200) + (f.file ? ' (file upload: copy the draft into a document)' : '') }),
+      out, el('div', { className: 'row' }, go, use, note), err);
+  }
+
+  // ---------- auto mode ----------
+  let autoTimer = null;
+  let roleInfo = null; // set when this tab was opened from the apply queue
+  let totalFilled = 0;
+  const fillableCount = () => [...document.querySelectorAll('input,select,textarea')].filter(isFillable).length;
+
+  async function autoRun() {
+    const queued = !!roleInfo?.role;
+    if (!isJobPage() || !(state.settings.autoFill || queued)) return;
+    totalFilled += await fill({ auto: true }).catch(() => 0);
+    if (!queued) return;
+    // Don't redraw under someone typing in the panel.
+    if (panel && panel.host.shadowRoot.activeElement) return;
+    if (panel || fillableCount() >= 3) review({ info: roleInfo, filled: totalFilled }).catch(() => {});
+  }
+
+  function scheduleAuto() {
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(autoRun, 900);
+  }
+
+  loadState().then(async () => {
+    if (!maybeJobPage()) return;
+    try { roleInfo = await chrome.runtime.sendMessage({ type: 'role' }); } catch (e) { roleInfo = null; }
+    if (!state.settings.autoFill && !roleInfo?.role) return;
     scheduleAuto();
     new MutationObserver((muts) => {
       if (muts.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches?.('input,select,textarea') || n.querySelector?.('input,select,textarea'))))) scheduleAuto();
@@ -507,6 +686,7 @@
 
   window.__jobAutofill = {
     fill,
+    review: async () => { if (!state.loaded) await loadState(); if (panel) { panel.host.remove(); panel = null; } return review(); },
     learn: async () => { if (!state.loaded) await loadState(); const n = learnPage(); await flush(); if (n) toast(`Job Autofill: remembered ${n} field${n === 1 ? '' : 's'}`); return n; },
   };
 })();

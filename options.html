@@ -14,7 +14,7 @@
   section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:18px; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:10px 14px; }
   .grid label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
-  input[type=text], input[type=search], textarea { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:7px 9px; width:100%; }
+  input[type=text], input[type=search], input[type=password], select, textarea { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:7px 9px; width:100%; }
   textarea { resize:vertical; min-height:36px; }
   button, .btn { font:inherit; padding:7px 12px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; display:inline-block; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
@@ -54,6 +54,22 @@
   </section>
 
   <section>
+    <h2>Written answers with Gemini</h2>
+    <p class="muted" style="margin-top:-6px">On an application, the review panel can draft answers to questions like "Why do you want to work here?" and cover letters. It calls Gemini only when you press <b>Draft</b>, on your own API key, and you edit the draft before it goes in the form. A draft costs about a cent at paid rates; keys on Google's free tier aren't charged.</p>
+    <div class="grid">
+      <label>Gemini API key (from aistudio.google.com)<input type="password" id="geminiKey" autocomplete="off" spellcheck="false" placeholder="Paste your key"></label>
+      <label>Model<select id="geminiModel"></select></label>
+      <label>Spelling<select id="geminiSpelling"><option value="british">British</option><option value="american">American</option></select></label>
+    </div>
+    <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);margin-top:12px">About you, for written answers: paste your CV's text, projects, what you're looking for. Drafts use only facts from here and your profile.
+      <textarea id="aboutMe" rows="9" placeholder="e.g. Final-year BSc Computer Science at …. Built … in Python. Interned at …. Looking for backend or data roles in London."></textarea>
+    </label>
+    <div style="margin-top:12px"><button class="primary" id="saveGemini">Save</button><span id="geminiSaved" class="muted" style="margin-left:8px"></span></div>
+    <p class="muted" id="spend" style="margin:10px 0 0"></p>
+    <p class="muted" style="margin:6px 0 0">The key is kept in this browser's extension storage and sent only to Google's API. It isn't included in Export.</p>
+  </section>
+
+  <section>
     <h2>Learned answers <span class="muted" id="count"></span></h2>
     <div class="bar">
       <input type="search" id="search" placeholder="Search questions or answers…">
@@ -67,6 +83,6 @@
     </table>
   </section>
 </div>
-<script src="options.js"></script>
+<script type="module" src="options.js"></script>
 </body>
 </html>
